@@ -1,0 +1,455 @@
+---
+title: "Project Report 2 - Explorative Analysis"
+author: "Seda Ismail"
+output:
+  pdf_document: 
+    number_sections: yes
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# Introduction
+## Research Question:
+
+"Are there distinct patterns of employment-related characteristics in microcensus data, and how can hierarchical cluster analysis (HCA) be used to uncover these patterns by using a combination of metric and categorical variables, including normal weekly work hours, year of the highest education degree, desired total working hours, current work duration, and interruptions of work longer than 3 months?"
+
+## Description of the background, motivation and aim of the study
+
+**Background:** The modern work environment are evolved to have diverse work patterns and changing expectations. Microcensus data, which includes variables like normal weekly work hours, current work duration, highest education year, desired total working hours, and interruptions in work, provides a rich source of information to explore these patterns. Hierarchical Cluster Analysis (HCA) is a powerful statistical technique that can help reveal hidden structures and group similar observations within this dataset.
+
+**Motivation:** The motivation behind this study lies in the need to gain insights into the diverse employment-related characteristics that can be found within the microcensus data. By employing HCA, motivation for the study is to  identify distinct clusters or groups of individuals with similar employment profiles. 
+
+
+**Aim of the study:** The aim of this study is to apply hierarchical clustering analysis (HCA) to the variables of normal weekly work hours, current work duration, desired total working hours, and interruptions in work longer than 3 months and unveil meaningful patterns and groupings within the microcensus dataset. 
+
+
+# Data Collection and Description of the Data
+
+```{r echo=FALSE, message=FALSE, warning=FALSE}
+if (!require(cluster)) install.packages("cluster"); library(cluster)
+if (!require(lattice)) install.packages("lattice"); library(lattice)
+if (!require(car)) install.packages("car"); library(car)
+if(!require("dplyr")) install.packages("dplyr"); require("dplyr")
+if(!require("tidyverse")) install.packages("tidyverse"); require("tidyverse")
+if(!require("factoextra")) install.packages("factoextra"); require("factoextra")
+if(!require("lessR")) {install.packages("lessR"); library(lessR)}
+```
+
+Load microcensus dataset
+```{r}
+microcensus <- read.csv("mz_2012_testdatensatz_070605.csv")
+```
+
+## Type of data collection; circumstances of implementation (time period, etc.)
+
+Type of data collection used for collecting microcensus data are summarized in the "atatmeth-Befragungsmethode" variable  as follows:
+
+* 1: Cati: includes those households that were completed in the in-house telephone studio
+* 2: F2F: those households that were completed by means of personal interviews conducted by field interviewers. 
+* 3: Income Call:(s) are those interviews that would originally have been planned as F2F, but are nevertheless conducted in the telephone studio because the household calls in.
+* 4: Neutraler Ausfall: Only applies if the person is a single-person household and is neither physically nor mentally able to conduct an interview and no one can actually provide information about this household, it will be treated as a neutral failure.
+* 5: Selbstausfülle
+
+Data is collected in the year 2012, which is described in the variable in the dataset as "ajahr-Referenzjahr"
+
+## Description of the data set (sample type, size, characteristics, scale levels, missing values, etc.).
+
+```{r}
+dim(microcensus)
+```
+Dimensions of the microcensus data are 9287 rows and 216 columns, also meaning there are 9287 respondents.
+
+
+## Specification and Description of the Variables Used
+
+In total five variables from the microcensus data are selected for the study
+
+### Metric variables
+
+**1) dstd:** Normal weekly work hours (SPSS: Arbeitsstunden in Referenzwoche d19) and is measured on an interval scale.
+
+**2) kjahr:** Year, of the highest education degree (SPSS: Jahr, des höchsten Ausbildungsabschlusses k13) and is measured on an interval scale.
+
+**3) dwstd:** Desired total working hours (SPSS: Gewünschte Gesamtarbeitsstunden e9) and  is measured on a ratio scale
+
+**4) dseitz:** Current work since (in months) (SPSS: jetzige Arbeit seit (in Monaten)) and is measured on a ratio scale. 
+
+"dstd" and "kjahr" are measured on an interval scale because, lacking of a true zero point, while "dwstd" and "dseitz" are measured on a ratio scale because they have a true zero point, which allows them to have more meaningful ratio comparisons.
+
+### Categorical variable
+
+**5) cdau:** Interruption of work longer than 3 months (SPSS: Unterbrechung länger als 3 Monate c6) is a nominal variable.
+
+The rows with -3 value for the variable, mean that the corresponding question was not asked. They are therefore removed from the data set.
+```{r}
+data <- microcensus[microcensus$cdau != -3, ]
+```
+This gives us to work with the dataset consisting of 303 respondents.
+
+
+Additionally only the "erwerbstätige"/labor force people are included in the study. 
+```{r}
+data <- data[data$xlfi != 3, ]
+table(data$xlfi)
+```
+From these 303 respondents additionally 11 respondents are removed, due to the fact that they are not included in the labor force and are not good candidates for the analysis.
+
+
+Remove the row names
+```{r}
+rownames(data) <- NULL
+```
+
+Select variables of study.
+```{r}
+selected_vars <- c("dstd", "ajahr", "kjahr", "dwstd", "dseitz", "cdau")
+data <- data[selected_vars]
+```
+
+Print the summary of the data
+```{r}
+summary(data)
+```
+
+## Transform variables
+
+Rename columns
+```{r}
+data <- dplyr::rename(data, 
+               weekly_work_hours = dstd,
+               reference_year = ajahr,
+               highest_graduation_year= kjahr,
+               desired_working_hours = dwstd,
+               current_work_in_months = dseitz,
+               interruption_more_than_three_months = cdau)
+```
+
+View the structure of the dataset
+```{r}
+str(data)
+```
+- Interruption of work more than three months (int) needs to be transformed to factor, where 1 represents "yes" and 2 represents "no".
+
+
+Transform "interruption_more_than_three_months" variable
+```{r}
+data[data$interruption_more_than_three_months == 1,]$interruption_more_than_three_months <- "yes"
+data[data$interruption_more_than_three_months == 2,]$interruption_more_than_three_months <- "no"
+data$interruption_more_than_three_months <- as.factor(data$interruption_more_than_three_months)
+```
+
+Calculate years since the last graduation date.
+```{r}
+data$years_since_graduation <- data$reference_year - data$highest_graduation_year
+data <- data[, !colnames(data) %in% c('reference_year', 'highest_graduation_year')]
+```
+
+
+
+## Handle Missing Values
+
+Convert -3 to NA values
+```{r}
+data[data == "-3"] <- NA
+```
+
+
+```{r}
+any(is.na(data))
+```
+
+
+Calculate the total missing values for each variable and print out the results
+```{r}
+missing_counts <- colSums(is.na(data))
+print(missing_counts)
+```
+There are no NA values in the dataset.
+
+
+# Descriptive Analysis
+
+## Univariate Analysis
+
+### "weekly_work_hours" formerly "dstd" variable of study 
+
+View the summary of the weekly_work_hours variable
+```{r}
+summary(data$weekly_work_hours)
+```
+* The minimum value is 3.00, which is the smallest hours of weekly working hours, this might be a anomaly. 
+* 1st Quartile: 25% of the data falls below 30.00 hours.
+* The average weekly work hours are approximately 43.31 hours, which might differ after the removel of outliers.
+* 3rd Quartile: 75% of the data falls below 40.00 hours.
+* The maximum value is 999.00 hours, this is a clear outlier and values with 999 should be removed. (see SPSS Kodebuch page 52: dstd 999,00 with strongly varying (stark schwankend))
+* The 3.Quartile and median is equal.
+
+View the rows with weekly_work_hours with dstd: 999,00 stark schwankend
+```{r}
+data[data$weekly_work_hours == 999,]
+```
+There are 2 respondents with dstd value 999.
+
+Remove those rows
+```{r}
+data <- data[data$weekly_work_hours != 999,]
+```
+
+Create the histogram for weekly_work_hours
+```{r}
+with(data, hist(weekly_work_hours, main="Weekly Work Hours (dstd)", xlab="Hours"))
+abline(v = mean(data$weekly_work_hours), col = "red", lwd = 2)
+```
+Additionally, as it can be seen from the histogram there is one more outlier which disturbs the distribution of the variable from the normal distribution. This outlier has a value of 100 and should also be removed from the dataset.
+
+View the rows with weekly_work_hours with dstd: 999,00 stark schwankend
+```{r}
+data[data$weekly_work_hours == 100,]
+```
+There is only one row where weekly_work_hours is equal to 100.
+
+Remove the outlier weekly_work_hours with 100
+```{r}
+data <- data[data$weekly_work_hours != 100,]
+```
+
+
+```{r}
+mean(data$weekly_work_hours)
+```
+
+```{r}
+with(data, hist(weekly_work_hours, main="Weekly Work Hours (dstd)", xlab="Hours"))
+abline(v = mean(data$weekly_work_hours), col = "red", lwd = 2)
+```
+(delete) Weekly working hours mean lie around the value of 36.49723 and the distribution of the variable is right-skewed.
+ Weekly working hours mean lie around the value of 36.49723 and the data follows a leptokurtic curve by peaking in the middle.
+
+
+```{r}
+boxplot(data$weekly_work_hours, main='Boxplot for Weekly Working Hours',col='Sky Blue')
+Boxplot(~ data$weekly_work_hours)
+```
+The box length is relatively small with a value of 10. (3.Quartil-1.Quartil)
+Upper whisker value: 40 + 1.5*10 = 55
+Lower whisker value: 30 - 1.5*10 ) = 15
+
+* There are still outliers but they are not considered as anolmalies nor represent errors, therefore for the sake of accuracy they should not be removed from the dataset.
+
+### "desired_working_hours" formerly "dwstd" variable of study 
+
+View the summary of the weekly_work_hours variable
+```{r}
+summary(data$desired_working_hours)
+```
+* The minimum value is 4.00, which is the smallest hours of desired working hours.
+* 1st Quartile: 25% of the data falls below 30.00 hours.
+* The average desired working hours are approximately 36.17 hours, which might differ after the removel of outliers.
+* 3rd Quartile: 75% of the data falls below 40.00 hours.
+* The maximum value is 70 hours.
+* The 3.Quartile and median is equal.
+
+Create the histogram for desired working hours
+```{r}
+with(data, hist(desired_working_hours, main="Desired Working Hours (dwstd)", xlab="Hours"))
+abline(v = mean(data$desired_working_hours), col = "red", lwd = 2)
+```
+(delete) The histogram for desired_working_hours follows a normal distribution as with weekly_work_hours.
+Desired working hours mean lie around the value of 36.01 and the data follows a leptokurtic curve by peaking in the middle.
+
+Create the boxplot for desired working hours
+```{r}
+boxplot(data$desired_working_hours, main='Boxplot for Desired Working Hours', col='Sky Blue')
+# Boxplot(~ data$desired_working_hours)
+```
+The box length is relatively small with a value of 10. (3.Quartil-1.Quartil)
+Upper whisker value: 40 + 1.5*10 = 55
+Lower whisker value: 30 - 1.5*10 ) = 15. This is the same with weekly_work_hours.
+
+
+### "current_work_in_months" formerly "dseitz" variable of study 
+
+View the summary of the current_work_in_months variable
+```{r}
+summary(data$current_work_in_months)
+```
+* The minimum value is 0, which is the smallest hours of current work in months, this might be an outlier or the respondent might have not finished the first months on the new job.
+* 1st Quartile: 25% of the data falls below 27 months, which is 2.25 years on the current job.
+* The average months on the current work are approximately 133.9 months, nearly 11.15 years on the current job.
+* 3rd Quartile: 75% of the data falls below 209 months, nearly 17.41 years on the current job.
+* The maximum value is 570 hours, which is exactly 47.5 years. This respondent highly likely to be a person who stayed at the same job over the year, presumably getting closer to the retirement.
+
+Create the histogram for weekly_work_hours
+```{r}
+with(data, hist(current_work_in_months, main="Current Work In Months (dseitz)", xlab="Months"))
+abline(v = mean(data$current_work_in_months), col = "red", lwd = 2)
+```
+The histogram for current_work_in_months is right skewed (positively skewed). The distribution extends more to the right (toward larger months) compared to the left (smaller months). Histogram suggests that the majority of data points are clustered at lower values, with a tail extending toward higher values. 
+
+Create the boxplot for desired working hours
+```{r}
+boxplot(data$current_work_in_months, main='Boxplot for Current Work In Months',col='Sky Blue')
+# Boxplot(~ data$current_work_in_months)
+```
+There are two outliers to be seen from the boxplot. As mentioned before they are likely to be people who stayed at the same job for a long time.
+The box length is relatively big with a value of 182 (3.Quartil-1.Quartil) 209-27=182
+Upper whisker value: 209 + 1.5*182 = 482
+Lower whisker value: 0
+
+### "years_since_graduation" variable of study derived from reference_year (ajahr) - highest_graduation_year (kjahr)
+View the summary of the years_since_graduation variable
+```{r}
+summary(data$years_since_graduation)
+```
+* The minimum value is 0, which is the smallest hours of years since graduation, this might be an outlier or the respondent might have not completed a year since the graduation date.
+* The average years on the years since graduations are approximately 21.63 years.
+* 3rd Quartile: 75% of the data falls below 32 months.
+* The maximum value is 58 years. This respondent highly likely to have graduated from the latest education institute at a very young age.
+
+Create the histogram for years_since_graduation
+```{r}
+with(data, hist(years_since_graduation, main="Years Since Graduation", xlab="Years"))
+abline(v = mean(data$years_since_graduation), col = "red", lwd = 2)
+```
+The histogram for years_since_graduation can be considered following the bimodal distribution. There are two distinct peaks in the histogram, one between 0-5 and another between 30-35, suggesting a bimodal or multimodal distribution.
+This can mean that the data may consist of two or more distinct groups or subpopulations, which later can be helpful in the hierarchical clustering.
+
+```{r}
+boxplot(data$years_since_graduation, main='Boxplot for Years Since Graduation',col='Sky Blue')
+# Boxplot(~ data$years_since_graduation)
+```
+There are no outliers to be seen from the boxplot. 
+The box length is relatively big with a value of 22 (3.Quartil-1.Quartil) 32-10=22
+Upper whisker value: 32 + 1.5*22 = 65
+Lower whisker value: 0
+
+
+
+### "interruption_more_than_three_months" formerly "cdau" variable of study    
+
+View the frequency table
+```{r}
+table(data$interruption_more_than_three_months)
+```
+
+View the barchart for interruption_more_than_three_months variable
+```{r}
+BarChart(interruption_more_than_three_months, data=data)
+```
+
+There are 3 respondents, who had more than 3 months of interruption from work and the rest of the respondent had not have interruption from work more than 3 months.
+
+# Exploratory Analysis
+
+The chosen method for the exploratory analysis is the Hierarchical Clustering. Clustering will be done to the dataset above with mixed types by using Gower distance, this can be calculated using daisy function from cluster package.
+
+Calculate distance matrix
+```{r}
+d_dist <-daisy(data, metric = "gower")
+```
+
+Agglomerative hierarchical clustering method will be used. Five different methods, including centroid method, single linkage, complete linkage, average linkage and Ward, will be calculated, which the results will be compared
+```{r}
+hc.zent <- hclust(d_dist, method = "centroid")
+hc.sing <- hclust(d_dist, method = "single")
+hc.comp <- hclust(d_dist, method = "complete")
+hc.ave <- hclust(d_dist, method = "average")
+hc.ward <- hclust(d_dist, method = "ward.D2")
+```
+
+
+Calculate Agglomerative Coefficients (AC)
+```{r}
+methods <- c("single", "complete", "average", "ward.D2")
+sapply(methods, function(x) coef(hclust(d_dist, method = x)))
+```
+
+* Comparing the coefficients, it can be seen that "ward.D2" has the highest coefficient, suggesting that it results in the most dissimilar clusters when compared to the other methods.
+* "complete" linkage also produces relatively dissimilar clusters, with the second-highest coefficient.
+
+Create the minimizing Zielfunktion graph to identify optimal number clusters
+```{r}
+zf <- c()
+for(i in 1:10) {
+zf[i] <- sum(pam(d_dist, i)$objective)
+}
+ziel <- data.frame(Clusteranzahl = 1:10,
+Zielfunktion = zf)
+plot(Zielfunktion ~ Clusteranzahl, type = "b", data = ziel,
+xaxp = c(1, 10, 9))
+```
+There is an obvious kink after the 4-cluster solution. This will be therefore used below. The minimizing Zielfunktion is still relatively large with k=4, meaning that the clusters will probably be relatively heterogeneous.
+i.e., the clusters will probably be relatively heterogeneous.
+
+Each cluster's "medoid" is represents the observations which best represent the corresponding cluster and used to identify the central data point within that cluster. 
+
+View the medoids of the clusters by using clustering algorithm partitioning around medoids (PAM).
+```{r}
+pam.res <- pam(d_dist, 4)
+data[pam.res$medoids, ]
+```
+
+* Cluster 1 represents respondents with consistent work hours and extensive work experience.
+* Cluster 2 is characterized by respondents who work fewer hours per week but have a similar work experience, represented by years since graduation. What they differ also is the current work in months, which in Cluster 2 is significantly less than Cluster 1. Considering similar long experience they have with Cluster 1 but less months in the current work. The distinction to Cluster 1 is be due to working and desiring less working hours.
+* Cluster 3 represents respondents with a standard workweek with little experience, and relatively short months in the current work.
+* Cluster 4 represents respondents also with a standard workweek, with longer work experience (years since graduation) than with the same weekly work hours and desired working hours as in Cluster 1 and Cluster 2. Cluster 4 also represents longer duration in the current work.
+
+Check if the binary variable interruption_more_than_three_months is provided a clear cluster distinction.
+```{r}
+table(data$interruption_more_than_three_months[pam.res$clustering == 1])
+table(data$interruption_more_than_three_months[pam.res$clustering == 2])
+table(data$interruption_more_than_three_months[pam.res$clustering == 3])
+table(data$interruption_more_than_three_months[pam.res$clustering == 4])
+```
+Interruption more than three months is not accumulated in one cluster but divided in two groups.
+
+Generate graphical representation of clustering results
+```{r}
+clusplot(pam.res, shade = TRUE)
+```
+As it can be seen from the plot, there are no clear distinction between the four clusters, they are mostly overlapping with each other. This indicates heterogen clusters.
+
+View more numerical information of the clusters with clusinfov
+```{r}
+pam.res$clusinfo
+```
+* Cluster 1 contains 48 respondents, Cluster 2 contains 57, Cluster 3 contains 79, and Cluster 4 contains 105.
+* The maximum difference (max_diss) is lowest is in the Cluster 3 (0.2), which a lower value suggests more tighter clusters.
+* The average difference (av_diss) between the objects of a cluster and the medoid is the highest in Cluster 2 (0.1) than all the other clusters.
+* The diameter (maximum difference between the objects of a cluster) shows similar results as max_diss, also here a higher value (0.55) can be found both in Cluster 1 and in Cluster 2 (0.55) than it is in Cluster 3 (0.30) and Cluster 4 (0.33).
+* Cluster 1 has a relatively low separation value (0.01), indicating that Cluster 1 is not very distinct from its closest neighboring cluster. Cluster 2 has a slightly higher separation value compared to Cluster 1, indicating a slightly better separation. Cluster 4 has the same separation value with Cluster 1.
+
+
+
+View the silhouette plot and silhouette scores.
+```{r}
+plot(silhouette(pam.res))
+```
+Silhouette scores for each cluster is as follows:
+A high average silhouette score for the entire dataset suggests a good overall clustering solution.
+A low average silhouette score indicates that many data points are either incorrectly assigned or lie near the boundaries between clusters.
+
+* Cluster 1: 0.29. Cluster 1 has a relatively positive Silhouette score of 0.29, which indicates good to moderate level of separation.
+* Cluster 2: 0.18. Cluster 2 has a the lowest Silhouette score with 0.18 of all other clusters, indicating it can have more overlap to neighboring clusters.
+* Cluster 3: 0.50. Cluster 3 has a relatively high Silhouette score with 0.50. This indicates that data points within Cluster 3 are well-separated from other clusters and have strong cohesion within the cluster.
+* Cluster 4: 0.21. Cluster 4 has a moderate Silhouette score of 0.21. While being still positive, it indicates a moderate level of separation.
+
+Overall, Cluster 3 appears to have the highest Silhouette score, indicating strong separation between clusters and cohesion within the cluster. Clusters 1, 2, and 4 also have positive scores, but with lower values of separation.
+
+
+# Conclusion & Critical Evaluation
+
+* The variables for the study is used as a subset of the microcensus data from Statistik Austria. Multiple steps including transforming data to more convenient names, handling the NA values are performed. Also a variable regarding graduation year is converted to the years since graduation with the help of the reference year (2012) to work with the year data.
+
+* In the descriptive analysis part data univariate data analysis is performed for each individual variable of study. The bivariate and multivariate analysis of the variables of study have not been included for the hierarchical clustering and was not a strict prerequisite for it. In the descriptive some important outliers have been identified and removed for the sake of achieving more accurate clusters.
+
+* Hierarchical clustering analysis (HCA) performed on the variables of study showed the following results:
+  * Cluster 1 represented respondents with consistent work hours and extensive work experience, whereas Cluster 2 is characterized by respondents who work fewer hours per week but have a similar work experience as in cluster 1. Cluster 3 represents respondents with a standard workweek with little experience, and relatively short months in the current work, whereas Cluster 4 represents respondents also with a standard workweek, with longer work experience (years since graduation) than with the same weekly work hours and desired working hours as in Cluster 1 and Cluster 2. Cluster 4 also represents longer duration in the current work.
+
+
+* The answer to the research question "Are there distinct patterns of employment-related characteristics in microcensus data, and how can hierarchical cluster analysis (HCA) be used to uncover these patterns by using a combination of metric and categorical variables, including normal weekly work hours, year of the highest education degree, desired total working hours, current work duration, and interruptions of work longer than 3 months?" is as follows: There exists somewhat a distinct cluster in the microcensus data, for example Cluster 3 indicates a group of workers who have relatively lower work experience and months in the current job. This group of individuals who are in the beginning of their careers compared to the other cluster groups. The difference between Cluster 1 and Cluster 2 lies how many working hours and desired working hours they have. Cluster 1 mostly indicates a group of workers who work to full-time, whereas the Cluster 2 workers are preferring lower working and desired hours. Cluster 4 mostly separates from the similar Cluster 1, where the duration on the current job is relatively lower. This can be an indication of the workers who are tend to change jobs.
+
+* Possible problems in the data and the analysis is the choice of variables for clustering, considering they may not capture all relevant information for employment-related characteristics.
+
+* The analysis raises one of the following question: Can the above clusters be used to understand different career trajectories, and are there important transition points in employment-related characteristics?"
